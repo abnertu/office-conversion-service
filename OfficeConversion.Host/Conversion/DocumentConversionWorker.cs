@@ -1,9 +1,9 @@
 namespace OfficeConversion.Conversion;
 
-internal sealed class OfficeConversionWorker(
-    OfficeConversionQueue queue,
-    IOfficeDocumentConverter converter,
-    ILogger<OfficeConversionWorker> logger) : IHostedService
+internal sealed class DocumentConversionWorker(
+    DocumentConversionQueue queue,
+    IDocumentConverter converter,
+    ILogger<DocumentConversionWorker> logger) : IHostedService
 {
     private readonly TaskCompletionSource _stopped =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -15,9 +15,8 @@ internal sealed class OfficeConversionWorker(
         _thread = new Thread(ProcessQueue)
         {
             IsBackground = true,
-            Name = "OfficeConversion STA Worker"
+            Name = "Document Conversion Worker"
         };
-        _thread.SetApartmentState(ApartmentState.STA);
         _thread.Start();
 
         return Task.CompletedTask;
@@ -45,14 +44,18 @@ internal sealed class OfficeConversionWorker(
 
                 try
                 {
-                    converter.Convert(job.InputPath, job.OutputPath, job.Target);
+                    converter.Convert(
+                        job.InputPath,
+                        job.OutputPath,
+                        job.Target,
+                        job.CancellationToken);
                     job.Completion.TrySetResult();
                 }
                 catch (Exception exception)
                 {
                     logger.LogError(
                         exception,
-                        "Office conversion to {Target} failed",
+                        "Document conversion to {Target} failed",
                         job.Target);
                     job.Completion.TrySetException(exception);
                 }
@@ -60,7 +63,9 @@ internal sealed class OfficeConversionWorker(
         }
         catch (Exception exception)
         {
-            logger.LogCritical(exception, "The Office conversion worker stopped unexpectedly");
+            logger.LogCritical(
+                exception,
+                "The document conversion worker stopped unexpectedly");
         }
         finally
         {

@@ -1,7 +1,7 @@
 namespace OfficeConversion.Conversion;
 
 internal sealed class ConversionService(
-    OfficeConversionQueue queue,
+    DocumentConversionQueue queue,
     ILogger<ConversionService> logger) : IConversionService
 {
     public async Task<byte[]> ConvertAsync(

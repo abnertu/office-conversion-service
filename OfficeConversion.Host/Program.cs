@@ -20,10 +20,11 @@ builder.Services
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
-builder.Services.AddSingleton<OfficeConversionQueue>();
-builder.Services.AddSingleton<IOfficeDocumentConverter, OfficeDocumentConverter>();
+builder.Services.AddSingleton<DocumentConversionQueue>();
+builder.Services.AddSingleton<ILibreOfficeProcessRunner, LibreOfficeProcessRunner>();
+builder.Services.AddSingleton<IDocumentConverter, LibreOfficeDocumentConverter>();
 builder.Services.AddSingleton<IConversionService, ConversionService>();
-builder.Services.AddHostedService<OfficeConversionWorker>();
+builder.Services.AddHostedService<DocumentConversionWorker>();
 
 var app = builder.Build();
 

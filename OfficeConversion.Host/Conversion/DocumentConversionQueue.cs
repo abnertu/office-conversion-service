@@ -3,12 +3,12 @@ using Microsoft.Extensions.Options;
 
 namespace OfficeConversion.Conversion;
 
-internal sealed class OfficeConversionQueue : IDisposable
+internal sealed class DocumentConversionQueue : IDisposable
 {
     private readonly BlockingCollection<ConversionJob> _jobs = new();
     private readonly SemaphoreSlim _availableSlots;
 
-    public OfficeConversionQueue(IOptions<ConversionOptions> options)
+    public DocumentConversionQueue(IOptions<ConversionOptions> options)
     {
         _availableSlots = new SemaphoreSlim(
             options.Value.QueueCapacity,

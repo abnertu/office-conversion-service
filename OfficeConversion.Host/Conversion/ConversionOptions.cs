@@ -11,4 +11,11 @@ public sealed class ConversionOptions
 
     [Range(10, 3600)]
     public int TimeoutSeconds { get; init; } = 120;
+
+    [Required]
+    public string LibreOfficeExecutablePath { get; init; } = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+        "LibreOffice",
+        "program",
+        "soffice.com");
 }

@@ -338,3 +338,7 @@ ASALocalRun/
 
 # BeatPulse healthcheck temp database
 healthchecksdb
+
+# Local document-conversion validation tools and artifacts
+LibreOffice_*_Win_*/
+conversion-layout/

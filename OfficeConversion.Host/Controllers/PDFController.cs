@@ -95,14 +95,14 @@ public sealed class PDFController(
             logger.LogWarning(exception, "Conversion to {Target} timed out", target);
             return Problem(
                 statusCode: StatusCodes.Status504GatewayTimeout,
-                title: "Microsoft Office conversion timed out.");
+                title: "Document conversion timed out.");
         }
         catch (Exception exception)
         {
             logger.LogError(exception, "Conversion to {Target} failed", target);
             return Problem(
                 statusCode: StatusCodes.Status500InternalServerError,
-                title: "Microsoft Office conversion failed.");
+                title: "Document conversion failed.");
         }
     }
 }
