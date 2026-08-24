@@ -1,80 +1,79 @@
 # Office Conversion Service
 
-Windows-only ASP.NET Core API for converting Word and Excel files with
-LibreOffice in headless mode. It does not automate Microsoft Office and does not
-require an interactive Windows session.
+[![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/download/dotnet/10.0)
+[![Windows](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows)](#requirements)
+[![LibreOffice](https://img.shields.io/badge/renderer-LibreOffice-18A303?logo=libreoffice)](https://www.libreoffice.org/download/download-libreoffice/)
 
-All conversions run through a bounded queue and one worker. Every job receives
-an isolated LibreOffice profile and temporary directory; timeout or cancellation
-terminates only that job's process tree.
+A Windows-only ASP.NET Core API that converts Word and Excel documents to PDF,
+ODT, or ODS by running LibreOffice in headless mode. It does not automate
+Microsoft Office and does not require an interactive Windows session.
+
+Conversions are serialized through a bounded queue. Each job uses an isolated
+LibreOffice profile and temporary directory, and cancellation or timeout stops
+only the process tree created for that job.
 
 > [!IMPORTANT]
-> LibreOffice cannot guarantee Microsoft Word or Excel layout fidelity. The
-> generated multi-page comparison corpus currently detects pagination and
-> positioning differences against Microsoft Office output. Treat the comparison
-> suite as a deployment gate when exact layout matters.
+> LibreOffice does not guarantee pixel-identical output to Microsoft Word or
+> Excel. Use the layout comparison suite as a deployment gate when page breaks,
+> element positions, or other layout details must match Microsoft Office.
 
 > [!WARNING]
-> The API currently has no authentication, upload allow-list, explicit request
-> size limit, or application rate limiter. Do not expose it directly to an
-> untrusted network.
+> The API has no authentication, upload allow-list, explicit request-size limit,
+> or application rate limiter. Do not expose it directly to an untrusted network.
 
 ## Requirements
 
 - Windows 10/11 or Windows Server
-- .NET 10 SDK for development
+- [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) for development
 - .NET 10 ASP.NET Core Runtime for framework-dependent deployment
-- LibreOffice with `program\soffice.com`
-- Fonts and language packs used by source documents
-- IIS and the .NET 10 Hosting Bundle when hosting behind IIS
+- [LibreOffice](https://www.libreoffice.org/download/) with `program\soffice.com`
+- The fonts and language packs used by source documents
+- IIS and the .NET 10 Hosting Bundle only when hosting behind IIS
 
 The application targets `net10.0-windows`. Microsoft Word and Excel are not
 runtime dependencies.
 
 ## Quick start
 
-From the repository root:
+From the repository root, verify LibreOffice, restore dependencies, and start
+the API on a loopback address:
 
 ```powershell
 Test-Path "C:\Program Files\LibreOffice\program\soffice.com"
 dotnet restore .\OfficeConversion.sln
 
 $env:ASPNETCORE_URLS = "http://127.0.0.1:5057"
+$env:Conversion__LibreOfficeExecutablePath = "C:\Program Files\LibreOffice\program\soffice.com"
+
 dotnet run --project .\OfficeConversion.Host\OfficeConversion.Host.csproj
 ```
 
-Check host liveness:
+In another PowerShell session, check liveness and convert a document:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:5057/health
+
+curl.exe --fail-with-body -F "file=@C:\Documents\sample.docx" -o sample.pdf http://127.0.0.1:5057/api/word/pdf
 ```
 
-Convert a Word document:
-
-```powershell
-curl.exe `
-  --fail-with-body `
-  -F "file=@C:\Documents\sample.docx" `
-  -o sample.pdf `
-  http://127.0.0.1:5057/api/word/pdf
-```
-
-The first uploaded multipart file is used; its field name is ignored.
+The health response is `{"status":"healthy"}`. It confirms only that the host
+is running; it does not start LibreOffice or perform a test conversion.
 
 ## API
 
-| Method | Route | Output |
-| --- | --- | --- |
-| `GET` | `/health` | JSON host status |
-| `POST` | `/api/pdf` | PDF from a Writer-readable document |
-| `POST` | `/api/word/pdf` | PDF from a Writer-readable document |
-| `POST` | `/api/word/odt` | ODT from a Writer-readable document |
-| `POST` | `/api/excel/pdf` | PDF from a Calc-readable workbook |
-| `POST` | `/api/excel/ods` | ODS from a Calc-readable workbook |
+Conversion requests must use `multipart/form-data` and contain a non-empty file.
+The API converts the first uploaded file and ignores its multipart field name.
+Input formats are not allow-listed by the API; actual support depends on the
+import filters in the installed LibreOffice version.
 
-Requests use `multipart/form-data` and must contain a non-empty file. Common
-inputs include DOC, DOCX, RTF, XLS, XLSX, and CSV; actual compatibility depends
-on the installed LibreOffice import filters.
+| Method | Route | Media type | Download name |
+| --- | --- | --- | --- |
+| `GET` | `/health` | `application/json` | — |
+| `POST` | `/api/pdf` | `application/pdf` | `wordtopdf.pdf` |
+| `POST` | `/api/word/pdf` | `application/pdf` | `wordtopdf.pdf` |
+| `POST` | `/api/word/odt` | `application/vnd.oasis.opendocument.text` | `wordtoodt.odt` |
+| `POST` | `/api/excel/pdf` | `application/pdf` | `exceltopdf.pdf` |
+| `POST` | `/api/excel/ods` | `application/vnd.oasis.opendocument.spreadsheet` | `exceltoods.ods` |
 
 | Status | Meaning |
 | --- | --- |
@@ -84,120 +83,78 @@ on the installed LibreOffice import filters.
 | `415` | The request is not multipart form data |
 | `499` | The client canceled the request |
 | `500` | Conversion failed or produced invalid output |
-| `504` | Conversion exceeded its timeout |
-
-`/health` proves only that the ASP.NET Core host is alive. It does not execute a
-test conversion.
+| `504` | Conversion exceeded its configured timeout |
 
 ## Configuration
 
-Defaults are stored in
-[`OfficeConversion.Host/appsettings.json`](OfficeConversion.Host/appsettings.json):
+Checked-in defaults live in
+[`OfficeConversion.Host/appsettings.json`](OfficeConversion.Host/appsettings.json).
 
-| Setting | Valid value | Purpose |
-| --- | --- | --- |
-| `Hosting:Urls` | ASP.NET Core URL list | Standalone Kestrel addresses |
-| `Conversion:QueueCapacity` | `1`–`1000` | Jobs allowed to wait for the worker |
-| `Conversion:TimeoutSeconds` | `10`–`3600` | Maximum LibreOffice process duration |
-| `Conversion:LibreOfficeExecutablePath` | Non-empty path | Location of `soffice.com` |
+| Setting | Default | Valid value | Purpose |
+| --- | --- | --- | --- |
+| `Hosting:Urls` | `http://10.21.20.205:8085` | ASP.NET Core URL list | Standalone Kestrel addresses |
+| `Conversion:QueueCapacity` | `20` | `1`–`1000` | Jobs allowed to wait for the worker |
+| `Conversion:TimeoutSeconds` | `120` | `10`–`3600` | Maximum LibreOffice process duration |
+| `Conversion:LibreOfficeExecutablePath` | `C:\Program Files\LibreOffice\program\soffice.com` | Non-empty path | Location of `soffice.com` |
 
-Use normal ASP.NET Core environment-variable overrides:
+Use standard ASP.NET Core environment-variable overrides. For example:
 
 ```powershell
+$env:ASPNETCORE_URLS = "http://127.0.0.1:5057"
 $env:Conversion__QueueCapacity = "10"
 $env:Conversion__TimeoutSeconds = "180"
-$env:Conversion__LibreOfficeExecutablePath = `
-  "D:\Apps\LibreOffice\program\soffice.com"
-$env:ASPNETCORE_URLS = "http://127.0.0.1:5057"
+$env:Conversion__LibreOfficeExecutablePath = "D:\Apps\LibreOffice\program\soffice.com"
 ```
 
-Jobs use `<system temp>\office-conversion\<guid>`. The response is currently
-loaded into memory, so add explicit upload limits and streaming before accepting
-large documents.
+Invalid queue capacity or timeout values prevent the application from starting.
+Jobs use `<system temp>\office-conversion\<guid>` and clean that directory after
+success, failure, timeout, or cancellation. Converted responses are currently
+loaded into memory, so configure upstream request limits before accepting large
+documents.
+
+## How conversion works
+
+```text
+HTTP request
+  -> bounded conversion queue
+  -> single worker
+  -> isolated job directory and LibreOffice profile
+  -> soffice.com --headless
+  -> output signature/package validation
+  -> download response and job cleanup
+```
+
+The single worker avoids concurrent LibreOffice jobs within one service
+instance. Scale with isolated service instances when more throughput is needed.
 
 ## Hosting
 
 ### Console or Windows Service
 
+Create a framework-dependent Windows build:
+
 ```powershell
-dotnet publish `
-  .\OfficeConversion.Host\OfficeConversion.Host.csproj `
-  -c Release `
-  -r win-x64 `
-  --self-contained false `
-  -o .\OfficeConversion.Host\bin\publish\win-x64
+dotnet publish .\OfficeConversion.Host\OfficeConversion.Host.csproj -c Release -r win-x64 --self-contained false -o .\OfficeConversion.Host\bin\publish\win-x64
 ```
 
-The host registers Windows Service lifetime support. The service identity needs
-read/execute access to LibreOffice and create/write/delete access to its system
-temporary directory.
+The application supports Windows Service lifetime integration. The service
+identity needs read/execute access to LibreOffice and create/write/delete access
+to its system temporary directory.
 
 ### IIS out-of-process
 
 ```powershell
-dotnet publish `
-  .\OfficeConversion.Host\OfficeConversion.Host.csproj `
-  -c Release `
-  -r win-x64 `
-  --self-contained false `
-  -p:AspNetCoreHostingModel=OutOfProcess `
-  -o .\OfficeConversion.Host\bin\publish\iis
+dotnet publish .\OfficeConversion.Host\OfficeConversion.Host.csproj -c Release -r win-x64 --self-contained false -p:AspNetCoreHostingModel=OutOfProcess -o .\OfficeConversion.Host\bin\publish\iis
 ```
 
-Use a dedicated least-privileged application-pool identity. Confirm it can
-execute LibreOffice, write temporary files, and access the required fonts.
-Publishing does not deploy to IIS or change Windows Services.
+Use a dedicated, least-privileged application-pool identity and verify access to
+LibreOffice, the system temporary directory, and required fonts. Publishing only
+creates artifacts; it does not configure IIS or install a Windows Service.
 
-## Testing
+## Development and testing
 
-The default suite requires neither LibreOffice nor network access:
-
-```powershell
-dotnet test .\OfficeConversion.sln --no-restore
-```
-
-Run real conversions on a prepared Windows machine:
-
-```powershell
-$env:Conversion__LibreOfficeExecutablePath = `
-  "C:\Program Files\LibreOffice\program\soffice.com"
-$env:OFFICECONVERSION_RUN_LIBREOFFICE_TESTS = "1"
-
-dotnet test `
-  .\tests\OfficeConversion.Tests\OfficeConversion.Tests.csproj `
-  --no-restore `
-  --filter "FullyQualifiedName~LibreOfficeSmokeTests"
-```
-
-The smoke suite covers all four outputs and generated multi-page Word and Excel
-documents. After it finishes, verify that it left no `soffice` or `soffice.bin`
-process.
-
-### Microsoft Office layout comparison
-
-The opt-in comparison suite sends generated, non-sensitive multi-page fixtures
-to an approved Microsoft Office baseline and the local LibreOffice candidate.
-It checks page count, page size, anchor page, anchor position, repeatability, and
-ODT/ODS re-rendering.
-
-```powershell
-$env:Conversion__LibreOfficeExecutablePath = `
-  "C:\Program Files\LibreOffice\program\soffice.com"
-$env:OFFICECONVERSION_RUN_LIBREOFFICE_TESTS = "1"
-$env:OFFICECONVERSION_BASELINE_URL = "https://approved-baseline.example.com"
-$env:OFFICECONVERSION_LAYOUT_ARTIFACTS = "C:\Temp\conversion-layout"
-
-dotnet test `
-  .\tests\OfficeConversion.Tests\OfficeConversion.Tests.csproj `
-  --no-restore `
-  --filter "FullyQualifiedName~BaselineLayoutComparisonTests"
-```
-
-Only upload generated fixtures or documents approved for that baseline. A page
-count change, page-size difference, anchor crossing a page, clipped content, or
-position tolerance failure blocks deployment when exact layout is required.
-
-## Development validation
+The default suite uses a fake renderer and needs neither LibreOffice, Microsoft
+Office, nor external network access:
 
 ```powershell
 dotnet restore .\OfficeConversion.sln
@@ -208,32 +165,64 @@ git diff --check
 git status --short
 ```
 
-## Operations and security
+### LibreOffice smoke tests
 
-- Pin the LibreOffice, Windows, fonts, locale, and language-pack versions.
-- Re-run the layout corpus after changing the renderer or fonts.
+Run opt-in real conversions only on a prepared Windows machine:
+
+```powershell
+$env:OFFICECONVERSION_RUN_LIBREOFFICE_TESTS = "1"
+$env:Conversion__LibreOfficeExecutablePath = "C:\Program Files\LibreOffice\program\soffice.com"
+
+dotnet test .\tests\OfficeConversion.Tests\OfficeConversion.Tests.csproj --no-restore --filter "FullyQualifiedName~LibreOfficeSmokeTests"
+```
+
+The smoke suite exercises PDF, ODT, and ODS output with generated multi-page
+documents and checked-in fixtures. After it finishes, verify that it left no new
+`soffice` or `soffice.bin` process; do not stop a process that existed before the
+test.
+
+### Microsoft Office layout comparison
+
+The opt-in comparison suite sends generated, non-sensitive fixtures to an
+approved Microsoft Office baseline and compares them with local LibreOffice
+output. It checks page count, page size, anchor pages and positions,
+repeatability, and ODT/ODS re-rendering.
+
+```powershell
+$env:OFFICECONVERSION_RUN_LIBREOFFICE_TESTS = "1"
+$env:OFFICECONVERSION_BASELINE_URL = "https://approved-baseline.example.com"
+$env:OFFICECONVERSION_LAYOUT_ARTIFACTS = "C:\Temp\conversion-layout"
+$env:Conversion__LibreOfficeExecutablePath = "C:\Program Files\LibreOffice\program\soffice.com"
+
+dotnet test .\tests\OfficeConversion.Tests\OfficeConversion.Tests.csproj --no-restore --filter "FullyQualifiedName~BaselineLayoutComparisonTests"
+```
+
+Only send generated fixtures or explicitly approved documents to the baseline.
+When exact Microsoft Office layout is required, page-count, page-size, clipping,
+anchor-page, or position-tolerance failures block deployment.
+
+## Operational guidance
+
+- Pin LibreOffice, Windows, fonts, locale, and language-pack versions.
+- Re-run the layout corpus after changing the renderer, filters, or fonts.
+- Treat macros, links, embedded objects, formulas, and repair prompts as
+  untrusted input.
 - Deny unnecessary outbound network access for the conversion identity.
-- Treat macros, external links, embedded objects, formulas, and repair prompts
-  as untrusted input.
-- Monitor queue pressure, conversion failures, timeouts, process termination,
-  and temporary-directory cleanup.
-- Never log document contents or return local process diagnostics to clients.
-- Scale with isolated instances; do not introduce unbounded process concurrency.
+- Monitor queue pressure, failures, timeouts, process termination, and temporary
+  directory cleanup.
+- Do not log document contents or expose local process diagnostics to clients.
 
 ## Troubleshooting
 
-**LibreOffice cannot start:** verify the executable path and the service or
-application-pool identity's permissions. Detailed process errors appear only in
-server logs.
+**LibreOffice cannot start:** verify the configured executable path and the
+runtime identity's permissions. Process details are written only to server logs.
 
 **Conversion returns `504`:** inspect timeout and process-termination logs before
-increasing the limit. The source file may be blocked, malformed, or unusually
-expensive to render.
+raising the limit. The source may be blocked, malformed, or expensive to render.
 
-**Pagination differs from Microsoft Office:** confirm fonts, page size, margins,
-print areas, headers, and manual page breaks, then run the baseline comparison.
-This is normally a rendering-engine compatibility difference, not an API error.
+**Output differs from Microsoft Office:** verify fonts, page size, margins,
+print areas, headers, and manual page breaks, then run the layout comparison.
 
 **A LibreOffice process remains:** compare process IDs and start times. Stop only
-a process created by the affected conversion; never terminate every LibreOffice
-process by name.
+a process created by the affected job; never terminate all LibreOffice processes
+by name.
