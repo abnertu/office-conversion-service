@@ -186,7 +186,7 @@ dotnet test .\tests\OfficeConversion.Tests\OfficeConversion.Tests.csproj --no-re
 
 The smoke suite exercises PDF, ODT, and ODS output with generated multi-page
 documents and checked-in fixtures. After it finishes, verify that it left no new
-`soffice` or `soffice.bin` process; do not stop a process that existed before the
+`soffice` or `soffice.bin` process. Do not stop a process that existed before the
 test.
 
 ### Microsoft Office layout comparison
