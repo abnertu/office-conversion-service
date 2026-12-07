@@ -1,16 +1,18 @@
 # Office Conversion Service
 
+Windows-hosted HTTP API that converts Word and Excel documents to PDF, ODT or ODS with headless LibreOffice.
+
 [![.NET 10](https://img.shields.io/badge/.NET-10.0-512BD4?logo=dotnet)](https://dotnet.microsoft.com/download/dotnet/10.0)
-[![Windows](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows)](#requirements)
+[![Windows](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows)](#install)
 [![LibreOffice](https://img.shields.io/badge/renderer-LibreOffice-18A303?logo=libreoffice)](https://www.libreoffice.org/download/download-libreoffice/)
 
-A Windows-only ASP.NET Core API that converts Word and Excel documents to PDF,
-ODT, or ODS by running LibreOffice in headless mode. It does not automate
-Microsoft Office and does not require an interactive Windows session.
+## What it does
 
-Conversions are serialized through a bounded queue. Each job uses an isolated
-LibreOffice profile and temporary directory, and cancellation or timeout stops
-only the process tree created for that job.
+- Each request uploads one document and gets the converted file back.
+- The service runs LibreOffice in headless mode. It needs no Microsoft Office and no interactive Windows session.
+- A bounded queue feeds one worker, so one service instance runs one LibreOffice job at a time.
+- Each job has its own LibreOffice profile and temporary directory. The service removes both after the job.
+- A timeout or a cancellation stops only the process tree of that job.
 
 > [!IMPORTANT]
 > LibreOffice does not guarantee pixel-identical output to Microsoft Word or
@@ -21,7 +23,9 @@ only the process tree created for that job.
 > The API has no authentication, upload allow-list, explicit request-size limit,
 > or application rate limiter. Do not expose it directly to an untrusted network.
 
-## Requirements
+## Install
+
+Requirements:
 
 - Windows 10/11 or Windows Server
 - [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) for development
@@ -30,18 +34,20 @@ only the process tree created for that job.
 - The fonts and language packs used by source documents
 - IIS and the .NET 10 Hosting Bundle only when hosting behind IIS
 
-The application targets `net10.0-windows`. Microsoft Word and Excel are not
-runtime dependencies.
+The application targets `net10.0-windows`.
 
-## Quick start
-
-From the repository root, verify LibreOffice, restore dependencies, and start
-the API on a loopback address:
+From the repository root, verify LibreOffice and restore the dependencies:
 
 ```powershell
 Test-Path "C:\Program Files\LibreOffice\program\soffice.com"
 dotnet restore .\OfficeConversion.sln
+```
 
+## Usage
+
+Start the API on a loopback address:
+
+```powershell
 $env:ASPNETCORE_URLS = "http://127.0.0.1:5057"
 $env:Conversion__LibreOfficeExecutablePath = "C:\Program Files\LibreOffice\program\soffice.com"
 
@@ -92,11 +98,13 @@ Checked-in defaults live in
 
 | Setting | Default | Valid value | Purpose |
 | --- | --- | --- | --- |
-| `Hosting:Urls` | `http://10.21.20.205:8085` | ASP.NET Core URL list | Standalone Kestrel addresses |
+| `Hosting:Urls` | `http://localhost:8085` | ASP.NET Core URL list | Standalone Kestrel addresses |
 | `Conversion:QueueCapacity` | `20` | `1`–`1000` | Jobs allowed to wait for the worker |
 | `Conversion:TimeoutSeconds` | `120` | `10`–`3600` | Maximum LibreOffice process duration |
-| `Conversion:LibreOfficeExecutablePath` | `C:\Program Files\LibreOffice\program\soffice.com` | Non-empty path | Location of `soffice.com` |
+| `Conversion:LibreOfficeExecutablePath` | `LibreOffice\program\soffice.com` under the Program Files folder | Non-empty path | Location of `soffice.com` |
 
+`ASPNETCORE_URLS` or `--urls` replaces `Hosting:Urls`.
+The code holds the `LibreOfficeExecutablePath` default; `appsettings.json` does not set it.
 Use standard ASP.NET Core environment-variable overrides. For example:
 
 ```powershell
